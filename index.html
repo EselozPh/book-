@@ -107,6 +107,10 @@ textarea.edit-in{min-height:140px;resize:vertical;line-height:1.55}
 .legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:11px;color:var(--mut);margin:12px 0 2px}
 .legend span{display:inline-flex;align-items:center}
 .legend .list-ic{margin-right:5px;color:var(--fg)}
+.stat{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--soft);border:1px solid var(--line);border-radius:22px;padding:12px 16px;margin:0 0 20px}
+.stat-num{font-family:var(--serif);font-size:27px;font-weight:700;letter-spacing:-.02em;line-height:1.1}
+.stat-num small{font-family:system-ui,-apple-system,sans-serif;font-size:12px;font-weight:400;letter-spacing:0;color:var(--mut);margin-left:5px}
+.stat-sub{font-size:11px;color:var(--mut);text-align:right;line-height:1.5;margin:0}
 @media(max-width:380px){.form-grid{grid-template-columns:1fr}}
 </style>
 </head>
@@ -187,6 +191,7 @@ textarea.edit-in{min-height:140px;resize:vertical;line-height:1.55}
    <div class="yearnav"><button type="button" id="y-prev" class="small-btn ghost" aria-label="Anno precedente">‹</button><span id="cal-year" class="cal-year"></span><button type="button" id="y-next" class="small-btn ghost" aria-label="Anno successivo">›</button></div>
   </div>
   <div id="cal-goal"></div>
+  <div id="cal-stat"></div>
   <p class="label">Libri letti, per mese</p>
   <div id="cal-list"></div>
  </div>
@@ -793,6 +798,20 @@ function renderApp(){
 }
 /* ---------- Calendario dei libri letti ---------- */
 let calYear=new Date().getFullYear();
+/* Media di libri letti al mese: libri letti nell'anno diviso i mesi trascorsi (anno in corso: da gennaio al mese attuale; anni passati: 12) */
+const monthsElapsed=y=>{const n=new Date(),cy=n.getFullYear();return y<cy?12:(y===cy?n.getMonth()+1:0);};
+const monthShort=i=>new Date(2000,i,1).toLocaleDateString('it-IT',{month:'short'}).replace('.','');
+function statNode(year){
+ const m=monthsElapsed(year);if(!m)return null;
+ const n=countRead(year),avg=n/m;
+ const box=document.createElement('div');box.className='stat';
+ const num=document.createElement('span');num.className='stat-num';num.textContent=avg.toLocaleString('it-IT',{maximumFractionDigits:1});
+ const sm=document.createElement('small');sm.textContent='libri al mese';num.appendChild(sm);
+ const sub=document.createElement('p');sub.className='stat-sub';
+ sub.appendChild(document.createTextNode(n+(n===1?' libro':' libri')+' in '+m+(m===1?' mese':' mesi')));sub.appendChild(document.createElement('br'));
+ sub.appendChild(document.createTextNode(m===1?monthShort(0):monthShort(0)+'–'+monthShort(m-1)));
+ box.append(num,sub);return box;
+}
 function openCalendar(y){calYear=y;$('cal-view').hidden=false;renderCalendar();$('cal-view').scrollTop=0;}
 function closeCalendar(){$('cal-view').hidden=true;}
 function renderCalendar(){
@@ -802,6 +821,7 @@ function renderCalendar(){
  calYear=Math.max(min,Math.min(max,calYear));
  $('cal-year').textContent=calYear;$('y-prev').disabled=calYear<=min;$('y-next').disabled=calYear>=max;
  $('cal-goal').replaceChildren(goalNode(calYear,false));
+ { const st=statNode(calYear);$('cal-stat').replaceChildren(...(st?[st]:[])); }
  const list=$('cal-list');list.replaceChildren();
  const groups={};
  read.filter(b=>(b.endDate||'').slice(0,4)===String(calYear)).forEach(b=>{const k=b.endDate.slice(0,7);(groups[k]=groups[k]||[]).push(b);});
