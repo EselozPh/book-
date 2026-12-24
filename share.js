@@ -1,16 +1,16 @@
 'use strict';
 (() => {
-const SHARE_URL = 'https://booki-share.vincenzo-nuzzolese.workers.dev'; // incolla qui l'indirizzo del Worker, senza / finale
+const SHARE_URL = 'https://booki-share.vincenzo-nuzzolese.workers.dev';
 const KEY = 'booki_share_v1';
 const rnd = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), x => x.toString(16).padStart(2, '0')).join('');
 let s = {};
 try { s = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
 const save = () => localStorage.setItem(KEY, JSON.stringify(s));
-let timer;
+let timer, watching = false, current = 'reading', data = null, raw = '';
 
 async function publish() {
   if (!SHARE_URL || !s.code) return;
-  const list = books.map(b => ({ title: b.title, author: b.author, status: stOf(b), rating: b.rating }));
+  const list = books.map(b => ({ title: b.title, author: b.author, status: stOf(b), rating: b.rating, cover: /^https:/.test(b.cover || '') ? b.cover : '' }));
   const r = await fetch(SHARE_URL + '/' + s.code, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', 'X-Secret': s.secret },
@@ -26,9 +26,10 @@ const el = (tag, text, parent) => { const e = document.createElement(tag); if (t
 const btn = (text, parent, fn) => { const b = el('button', text, parent); b.type = 'button'; b.style.cssText = 'width:100%;margin-top:12px'; b.onclick = fn; return b; };
 
 const view = el('div', '', document.body);
-view.style.cssText = 'position:fixed;inset:0;z-index:999;background:#000;color:#fff;overflow:auto;padding:24px 20px;display:none';
+view.style.cssText = 'position:fixed;inset:0;z-index:999;background:var(--bg);color:var(--fg);overflow:auto;padding:24px 20px;display:none';
 
 function home() {
+  watching = false;
   view.replaceChildren();
   view.style.display = 'block';
   el('h2', 'Condivisione', view);
@@ -54,27 +55,70 @@ function home() {
 function add() {
   const c = (prompt('Incolla il codice dell’altra persona:') || '').trim().toLowerCase();
   if (!/^[a-f0-9]{24}$/.test(c)) return;
-  s.friend = c; save(); friend();
+  s.friend = c; s.friendName = ''; data = null; raw = ''; save(); home.label(); friend();
 }
-async function friend() {
+const TABS = [['reading', 'In lettura'], ['pile', 'Da leggere'], ['buy', 'Desideri'], ['read', 'Letti']];
+function draw() {
+  const top = view.scrollTop;
   view.replaceChildren();
-  btn('Indietro', view, home);
-  const status = el('p', 'Carico…', view);
+  const head = el('div', '', view);
+  head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:12px';
+  el('h2', data ? data.name : 'Carico…', head).style.cssText = 'font-family:var(--serif);margin:0';
+  const x = el('button', 'Chiudi', head);
+  x.className = 'ghost';
+  x.onclick = () => { watching = false; view.style.display = 'none'; };
+  if (!data) return;
+  const tabs = el('div', '', view);
+  tabs.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:18px 0';
+  for (const [k, label] of TABS) {
+    const t = el('button', label + ' ' + data.books.filter(b => b.status === k).length, tabs);
+    if (k !== current) t.className = 'ghost';
+    t.onclick = () => { current = k; draw(); view.scrollTop = 0; };
+  }
+  const list = data.books.filter(b => b.status === current);
+  if (!list.length) el('p', 'Nessun libro in questa lista.', view).style.color = 'var(--mut)';
+  for (const b of list) {
+    const row = el('div', '', view);
+    row.style.cssText = 'display:flex;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)';
+    const img = el('img', '', row);
+    img.style.cssText = 'width:52px;height:76px;object-fit:cover;flex:none;background:var(--soft)';
+    img.src = b.cover || fallbackCover(b.title);
+    img.onerror = () => { img.onerror = null; img.src = fallbackCover(b.title); };
+    const text = el('div', '', row);
+    el('div', b.title, text).style.cssText = 'font-family:var(--serif);font-weight:700';
+    el('div', b.author, text).style.cssText = 'color:var(--mut);font-size:13px;margin-top:4px';
+    if (b.rating) el('div', b.rating + ' ★', text).style.cssText = 'font-size:13px;margin-top:6px';
+  }
+  const set = el('button', 'Impostazioni condivisione', view);
+  set.className = 'ghost';
+  set.style.cssText = 'width:100%;margin-top:24px';
+  set.onclick = home;
+  view.scrollTop = top;
+}
+async function friend(silent) {
+  watching = true;
+  view.style.display = 'block';
+  if (!silent) draw();
+  const code = s.friend;
   try {
-    const r = await fetch(SHARE_URL + '/' + s.friend, { cache: 'no-store' });
+    const r = await fetch(SHARE_URL + '/' + code, { cache: 'no-store' });
     if (!r.ok) throw new Error(r.status);
-    const d = await r.json();
-    status.remove();
-    el('h2', 'Le liste di ' + d.name, view);
-    for (const [k, label] of [['reading', 'In lettura'], ['pile', 'Da leggere'], ['buy', 'Desideri'], ['read', 'Letti']]) {
-      const list = d.books.filter(b => b.status === k);
-      el('h3', label + ' · ' + list.length, view);
-      list.forEach(b => el('p', b.title + (b.author ? ', ' + b.author : '') + (b.rating ? ' · ' + b.rating + '★' : ''), view));
-    }
-  } catch (e) { status.textContent = 'Liste non disponibili.'; }
+    const body = await r.text();
+    if (!watching || code !== s.friend || (silent && body === raw)) return;
+    raw = body;
+    data = JSON.parse(body);
+    s.friendName = data.name; save(); home.label();
+    draw();
+  } catch (e) { if (!silent) el('p', 'Liste non disponibili. Riprova.', view); }
 }
 const open = document.createElement('button');
-open.type = 'button'; open.textContent = 'Condivisione'; open.style.cssText = 'display:block;margin:24px auto'; open.onclick = home;
-document.body.insertBefore(open, view);
+open.type = 'button'; open.className = 'ghost'; open.style.cssText = 'display:block;width:100%;margin-bottom:18px';
+home.label = () => { open.textContent = s.friendName ? 'Le letture di ' + s.friendName : 'Condivisione'; };
+home.label();
+open.onclick = () => s.friend ? friend() : home();
+document.body.prepend(open);
 later();
+const refresh = () => { if (watching && !document.hidden) friend(true); };
+setInterval(refresh, 30000);
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; later(); refresh(); });
 })();
