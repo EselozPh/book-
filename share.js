@@ -10,7 +10,7 @@ let timer, watching = false, current = 'reading', data = null, raw = '';
 
 async function publish() {
   if (!SHARE_URL || !s.code) return;
-  const list = books.map(b => ({ title: b.title, author: b.author, status: stOf(b), rating: b.rating, cover: /^https:/.test(b.cover || '') ? b.cover : '' }));
+  const list = books.map(b => ({ title: b.title, author: b.author, status: stOf(b), rating: b.rating, end: b.endDate || '', cover: /^https:/.test(b.cover || '') ? b.cover : '' }));
   const r = await fetch(SHARE_URL + '/' + s.code, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', 'X-Secret': s.secret },
@@ -57,7 +57,7 @@ function add() {
   if (!/^[a-f0-9]{24}$/.test(c)) return;
   s.friend = c; s.friendName = ''; data = null; raw = ''; save(); home.label(); friend();
 }
-const TABS = [['reading', 'In lettura'], ['pile', 'Da leggere'], ['buy', 'Desideri'], ['read', 'Letti']];
+const TABS = [['reading', 'In lettura'], ['pile', 'Da leggere'], ['buy', 'Desideri'], ['read', 'Letti'], ['months', 'Per mese']];
 function draw() {
   const top = view.scrollTop;
   view.replaceChildren();
@@ -71,13 +71,25 @@ function draw() {
   const tabs = el('div', '', view);
   tabs.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:18px 0';
   for (const [k, label] of TABS) {
-    const t = el('button', label + ' ' + data.books.filter(b => b.status === k).length, tabs);
+    const t = el('button', k === 'months' ? label : label + ' ' + data.books.filter(b => b.status === k).length, tabs);
+    if (k === 'months') t.style.gridColumn = '1 / -1';
     if (k !== current) t.className = 'ghost';
     t.onclick = () => { current = k; draw(); view.scrollTop = 0; };
   }
-  const list = data.books.filter(b => b.status === current);
+  const months = current === 'months';
+  const list = data.books.filter(b => b.status === (months ? 'read' : current));
+  if (months) list.sort((a, b) => (b.end || '').localeCompare(a.end || ''));
+  const key = b => (b.end || '').slice(0, 7);
+  let last = null;
   if (!list.length) el('p', 'Nessun libro in questa lista.', view).style.color = 'var(--mut)';
   for (const b of list) {
+    if (months && key(b) !== last) {
+      last = key(b);
+      const h = el('div', '', view);
+      h.className = 'month-h';
+      el('span', last ? monthLabel(last) : 'Senza data', h);
+      el('span', String(list.filter(x => key(x) === last).length), h);
+    }
     const row = el('div', '', view);
     row.style.cssText = 'display:flex;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)';
     const img = el('img', '', row);
@@ -112,11 +124,11 @@ async function friend(silent) {
   } catch (e) { if (!silent) el('p', 'Liste non disponibili. Riprova.', view); }
 }
 const open = document.createElement('button');
-open.type = 'button'; open.className = 'ghost'; open.style.cssText = 'display:block;width:100%;margin-bottom:18px';
+open.type = 'button'; open.className = 'ghost'; open.style.cssText = 'display:block;width:100%;margin:0 0 18px';
 home.label = () => { open.textContent = s.friendName ? 'Le letture di ' + s.friendName : 'Condivisione'; };
 home.label();
 open.onclick = () => s.friend ? friend() : home();
-document.body.prepend(open);
+document.getElementById('goal-box').after(open);
 later();
 const refresh = () => { if (watching && !document.hidden) friend(true); };
 setInterval(refresh, 30000);
