@@ -944,7 +944,7 @@ function importBackup(file){
   const uid=()=>crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random();
   const incoming=arr.filter(x=>x&&typeof x==='object'&&str(x.title).trim()).map(x=>({
    id:str(x.id)||uid(),title:str(x.title).trim(),author:str(x.author),publisher:str(x.publisher),year:str(x.year),isbn:str(x.isbn),
-   notes:str(x.notes),status:normSt(x.status),rating:clampRating(x.rating),paused:x.paused===true,formats:Array.isArray(x.formats)?FORMAT_KEYS.filter(f=>x.formats.includes(f)):[],startDate:okDate(str(x.startDate)),endDate:okDate(str(x.endDate)),cover:safeUrl(str(x.cover)),description:str(x.description)||'Nessuna trama disponibile.',createdAt:Number(x.createdAt)||Date.now()}));
+   notes:str(x.notes),status:normSt(x.status),rating:clampRating(x.rating),paused:x.paused===true,formats:Array.isArray(x.formats)?FORMAT_KEYS.filter(f=>x.formats.includes(f)):[],startDate:okDate(str(x.startDate)),endDate:okDate(str(x.endDate)),cover:safeUrl(str(x.cover)),description:str(x.description)||'Nessuna trama disponibile.',createdAt:Number(x.createdAt)||Date.now(),loanTo:str(x.loanTo),loanDate:okDate(str(x.loanDate))}));
   if(!incoming.length){backupMsg('Nessun libro valido nel file.',true);return;}
   const fresh=[];
   incoming.forEach(b=>{
@@ -1025,5 +1025,6 @@ renderApp();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 <script src="share.js"></script>
+<script src="extra.js"></script>
 </body>
 </html>
