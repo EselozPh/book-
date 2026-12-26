@@ -10,7 +10,7 @@ let timer, watching = false, current = 'reading', data = null, raw = '';
 
 async function publish() {
   if (!SHARE_URL || !s.code) return;
-  const list = books.map(b => ({ title: b.title, author: b.author, status: stOf(b), rating: b.rating, end: b.endDate || '', cover: /^https:/.test(b.cover || '') ? b.cover : '' }));
+  const list = books.map(b => ({ title: b.title, author: b.author, status: stOf(b), rating: b.rating, end: b.endDate || '', isbn: b.isbn || '', cover: /^https:/.test(b.cover || '') ? b.cover : '' }));
   const r = await fetch(SHARE_URL + '/' + s.code, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', 'X-Secret': s.secret },
@@ -100,6 +100,17 @@ function draw() {
     el('div', b.title, text).style.cssText = 'font-family:var(--serif);font-weight:700';
     el('div', b.author, text).style.cssText = 'color:var(--mut);font-size:13px;margin-top:4px';
     if (b.rating) el('div', b.rating + ' ★', text).style.cssText = 'font-size:13px;margin-top:6px';
+    const mine = findDuplicate(b);
+    const want = el('button', mine ? 'Già nella tua libreria' : 'Lo voglio anch’io', text);
+    want.className = 'ghost';
+    want.disabled = !!mine;
+    want.style.cssText = 'margin-top:8px;padding:6px 12px;font-size:11px';
+    want.onclick = () => {
+      if (addBookObject(newBook({ title: b.title, author: b.author, isbn: b.isbn, cover: b.cover, status: 'buy' }))) {
+        want.textContent = 'Aggiunto ai Desideri';
+        want.disabled = true;
+      }
+    };
   }
   const set = el('button', 'Impostazioni condivisione', view);
   set.className = 'ghost';
