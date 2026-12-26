@@ -25,7 +25,7 @@ function search() {
 }
 q.oninput = search;
 const oldPersist = window.persist;
-window.persist = function () { const ok = oldPersist(); setTimeout(search); return ok; };
+window.persist = function () { const ok = oldPersist(); setTimeout(() => { search(); banner(); }); return ok; };
 
 // Schermata a tutto schermo
 const view = el('div', '', document.body, 'position:fixed;inset:0;z-index:998;background:var(--bg);color:var(--fg);overflow:auto;padding:24px 20px;display:none');
@@ -39,23 +39,13 @@ function page(title) {
 function loans() {
   page('Prestiti');
   const out = books.filter(b => b.loanTo);
-  if (!out.length) el('p', 'Nessun libro in prestito.', view, 'color:var(--mut)');
+  if (!out.length) el('p', 'Nessun libro in prestito. Per prestarne uno, apri la sua scheda.', view, 'color:var(--mut)');
   out.forEach(b => {
     const row = el('div', '', view, 'padding:12px 0;border-bottom:1px solid var(--line)');
     el('div', by(b), row, 'font-family:var(--serif);font-weight:700');
     el('div', 'A ' + b.loanTo + (b.loanDate ? ' · dal ' + fmt(b.loanDate, true) : ''), row, 'color:var(--mut);font-size:13px;margin:4px 0 8px');
     btn('Restituito', row, () => { delete b.loanTo; delete b.loanDate; persist(); loans(); }, true);
   });
-  el('h3', 'Nuovo prestito', view);
-  const sel = el('select', '', view, field);
-  books.filter(b => stOf(b) !== 'buy' && !b.loanTo).sort((a, b) => a.title.localeCompare(b.title, 'it')).forEach(b => { el('option', by(b), sel).value = b.id; });
-  const who = el('input', '', view, field);
-  who.placeholder = 'A chi?';
-  btn('Registra prestito', view, () => {
-    const b = books.find(x => x.id === sel.value);
-    if (!b || !who.value.trim()) return;
-    b.loanTo = who.value.trim(); b.loanDate = today(); persist(); loans();
-  }, false, 'width:100%');
 }
 
 const readIn = y => books.filter(b => stOf(b) === 'read' && (b.endDate || '').slice(0, 4) === y);
@@ -94,31 +84,64 @@ function stats(year = today().slice(0, 4)) {
   });
 }
 
-const load = src => new Promise(done => {
-  if (!src) return done(null);
+const fetchImg = src => new Promise(done => {
   const i = new Image();
-  i.crossOrigin = 'anonymous'; i.onload = () => done(i); i.onerror = () => done(null); i.src = src;
+  const t = setTimeout(() => done(null), 8000);
+  i.crossOrigin = 'anonymous';
+  i.onload = () => { clearTimeout(t); done(i); };
+  i.onerror = () => { clearTimeout(t); done(null); };
+  i.src = src;
 });
+// se il sito della copertina blocca il download, si passa da un proxy di immagini gratuito
+const load = async src => src ? (await fetchImg(src)) || fetchImg('https://images.weserv.nl/?url=' + encodeURIComponent(src)) : null;
+function wrap(x, text, px, py, width, line, max) {
+  let row = '', n = 0;
+  for (const word of text.split(' ')) {
+    if (row && x.measureText(row + ' ' + word).width > width) {
+      x.fillText(row, px, py + n * line, width); row = word;
+      if (++n === max) return;
+    } else row = row ? row + ' ' + word : word;
+  }
+  x.fillText(row, px, py + n * line, width);
+}
 async function recap(year = today().slice(0, 4)) {
-  const list = yearPage('Il tuo anno', year, recap);
+  const list = yearPage('Il tuo anno', year, recap).sort((a, b) => a.endDate.localeCompare(b.endDate) || (a.startDate || '').localeCompare(b.startDate || ''));
   if (!list.length) { el('p', 'Nessun libro letto in questo anno.', view); return; }
   const status = el('p', 'Preparo l’immagine…', view);
-  const cols = Math.max(3, Math.ceil(Math.sqrt(list.length))), w = 1000 / cols, h = w * 1.5;
+  const n = list.length, cols = n <= 4 ? 2 : n <= 9 ? 3 : n <= 20 ? 4 : n <= 35 ? 5 : 6;
+  const M = 70, gap = 26, w = (1080 - M * 2 - gap * (cols - 1)) / cols, h = w * 1.5, rowH = h + 68;
+  const rows = Math.ceil(n / cols), top = 370;
   const c = document.createElement('canvas');
-  c.width = 1080; c.height = Math.ceil(list.length / cols) * h + 260;
+  c.width = 1080; c.height = Math.max(1350, top + rows * rowH + 130);
   const x = c.getContext('2d');
-  x.fillStyle = '#000'; x.fillRect(0, 0, c.width, c.height);
-  x.fillStyle = '#fff'; x.font = 'bold 72px Georgia, serif'; x.fillText('Il mio ' + year, 40, 110);
-  x.font = '36px Georgia, serif'; x.fillText(list.length + (list.length === 1 ? ' libro letto' : ' libri letti'), 40, 170);
+  x.fillStyle = '#f4f0e8'; x.fillRect(0, 0, c.width, c.height);
+  x.fillStyle = '#111'; x.textAlign = 'center';
+  x.font = 'italic 40px Georgia, serif'; x.fillText('Il mio anno in libri', 540, 100);
+  x.font = 'bold 170px Georgia, serif'; x.fillText(year, 540, 260);
+  x.fillStyle = '#d90429'; x.fillRect(490, 290, 100, 6);
+  x.fillStyle = '#111'; x.font = '30px Georgia, serif'; x.fillText(n + (n === 1 ? ' libro letto' : ' libri letti'), 540, 340);
   const images = await Promise.all(list.map(b => load(b.cover)));
+  const free = c.height - top - 100 - rows * rowH;
   list.forEach((b, i) => {
-    const px = 40 + (i % cols) * w, py = 220 + Math.floor(i / cols) * h;
-    if (images[i]) x.drawImage(images[i], px + 6, py + 6, w - 12, h - 12);
-    else {
-      x.fillStyle = '#333'; x.fillRect(px + 6, py + 6, w - 12, h - 12);
-      x.fillStyle = '#fff'; x.font = Math.round(w / 10) + 'px Georgia, serif'; x.fillText(b.title, px + 16, py + h / 2, w - 32);
+    const row = Math.floor(i / cols), inRow = Math.min(cols, n - row * cols);
+    const px = (1080 - inRow * w - (inRow - 1) * gap) / 2 + (i % cols) * (w + gap);
+    const py = top + free / 2 + row * rowH;
+    x.save();
+    x.shadowColor = 'rgba(0,0,0,.25)'; x.shadowBlur = 18; x.shadowOffsetY = 8;
+    x.fillStyle = '#222'; x.fillRect(px, py, w, h);
+    x.restore();
+    const img = images[i];
+    if (img) {
+      const k = Math.max(w / img.width, h / img.height), sw = w / k, sh = h / k;
+      x.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, px, py, w, h);
+    } else {
+      x.fillStyle = '#fff'; x.font = Math.round(w / 10) + 'px Georgia, serif';
+      wrap(x, b.title, px + w / 2, py + h / 3, w - 24, w / 8, 5);
     }
+    x.fillStyle = '#555'; x.font = '22px Georgia, serif';
+    x.fillText((i + 1) + ' · ' + new Date(2000, Number(b.endDate.slice(5, 7)) - 1, 1).toLocaleDateString('it-IT', { month: 'long' }), px + w / 2, py + h + 36, w);
   });
+  x.fillStyle = '#111'; x.font = 'italic bold 34px Georgia, serif'; x.fillText('Bookì', 540, c.height - 45);
   status.remove();
   el('img', '', view, 'width:100%').src = c.toDataURL('image/png');
   btn('Salva o condividi', view, () => c.toBlob(async blob => {
@@ -128,6 +151,43 @@ async function recap(year = today().slice(0, 4)) {
   }), false, 'width:100%;margin-top:12px');
 }
 
-const grid = el('div', '', box, 'display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px');
-[['Prestiti', loans], ['Statistiche', stats], ['Il tuo anno', recap]].forEach(([t, f]) => btn(t, grid, () => f(), true, 'padding:10px 4px'));
+const grid = el('div', '', box, 'display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:8px');
+[['Statistiche', stats], ['Il tuo anno', recap]].forEach(([t, f]) => btn(t, grid, () => f(), true, 'padding:10px 4px'));
+
+// Banner e pulsante Prestiti
+const note = el('button', '', null, 'display:block;width:100%;margin:0 0 10px;text-align:left;border-color:#d90429;color:#d90429;border-radius:14px');
+note.type = 'button'; note.className = 'ghost'; note.onclick = loans;
+box.prepend(note);
+function banner() {
+  const n = books.filter(b => b.loanTo).length;
+  note.style.display = n ? 'block' : 'none';
+  note.textContent = (n === 1 ? '1 libro in prestito' : n + ' libri in prestito') + ' →';
+}
+banner();
+btn('Prestiti', anchor, loans, true).className = 'small-btn ghost';
+
+// Prestito nella scheda del libro
+const loanBox = el('div', '');
+const desc = $('m-desc');
+(desc.previousElementSibling || desc).before(loanBox);
+function loanCard() {
+  loanBox.replaceChildren();
+  const b = books.find(x => x.id === detailId);
+  if (!b || (stOf(b) === 'buy' && !b.loanTo)) return;
+  el('p', 'Prestito', loanBox, 'margin-top:20px').className = 'label';
+  if (b.loanTo) {
+    el('p', 'Prestato a ' + b.loanTo + (b.loanDate ? ' dal ' + fmt(b.loanDate, true) : ''), loanBox);
+    btn('Restituito', loanBox, () => { delete b.loanTo; delete b.loanDate; persist(); loanCard(); }, true, 'width:100%');
+  } else {
+    const who = el('input', '', loanBox, field);
+    who.placeholder = 'A chi lo presti?';
+    btn('Presta questo libro', loanBox, () => {
+      if (!who.value.trim()) return who.focus();
+      b.loanTo = who.value.trim(); b.loanDate = today(); persist(); loanCard();
+    }, true, 'width:100%');
+  }
+}
+const oldOpen = window.openDetails;
+window.openDetails = function (b) { oldOpen(b); loanCard(); };
+$('m-status').addEventListener('change', () => setTimeout(loanCard));
 })();
