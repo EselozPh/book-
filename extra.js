@@ -8,24 +8,8 @@ const anchor = document.querySelector('.backup-row');
 const box = el('div', '', null, 'margin:0 0 18px');
 anchor.before(box);
 
-// Cerca nella libreria
-const q = el('input', '', box, field);
-q.type = 'search'; q.placeholder = 'Cerca nella tua libreria';
-const results = el('div', '', box);
-function search() {
-  const t = normalize(q.value);
-  results.replaceChildren();
-  if (!t) return;
-  const found = books.filter(b => normalize(b.title + ' ' + b.author).includes(t));
-  if (!found.length) el('p', 'Non è nella tua libreria.', results, 'color:var(--mut)');
-  found.forEach(b => {
-    results.appendChild(bookRow(b, true));
-    if (b.loanTo) el('p', 'Prestato a ' + b.loanTo, results, 'font-size:12px;color:var(--mut);margin:4px 0');
-  });
-}
-q.oninput = search;
 const oldPersist = window.persist;
-window.persist = function () { const ok = oldPersist(); setTimeout(() => { search(); banner(); }); return ok; };
+window.persist = function () { const ok = oldPersist(); setTimeout(() => banner()); return ok; };
 
 // Schermata a tutto schermo
 const view = el('div', '', document.body, 'position:fixed;inset:0;z-index:998;background:var(--bg);color:var(--fg);overflow:auto;padding:24px 20px;display:none');
