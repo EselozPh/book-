@@ -167,8 +167,8 @@ async function recap(year = today().slice(0, 4)) {
   }), false, 'width:100%;margin-top:12px');
 }
 
-const grid = el('div', '', box, 'display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:8px');
-[['Statistiche', stats], ['Il tuo anno', recap]].forEach(([t, f]) => btn(t, grid, () => f(), true, 'padding:10px 4px'));
+const grid = el('div', '', box, 'display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px');
+[['Prestiti', loans], ['Statistiche', stats], ['Il tuo anno', recap]].forEach(([t, f]) => btn(t, grid, () => f(), true, 'padding:10px 4px'));
 
 // Banner e pulsante Prestiti
 const note = el('button', '', null, 'display:block;width:100%;margin:0 0 10px;text-align:left;border-color:#d90429;color:#d90429;border-radius:14px');
@@ -180,7 +180,6 @@ function banner() {
   note.textContent = (n === 1 ? '1 libro in prestito' : n + ' libri in prestito') + ' →';
 }
 banner();
-btn('Prestiti', anchor, loans, true).className = 'small-btn ghost';
 
 // Prestito nella scheda del libro
 const loanBox = el('div', '');
@@ -285,6 +284,6 @@ function backup() {
     if (/^[a-f0-9]{32}$/.test(code)) restore(code).catch(() => alert('Ripristino non riuscito: controlla il codice e la connessione.'));
   }, true, 'width:100%');
 }
-btn('Backup automatico', anchor, backup, true).className = 'small-btn ghost';
+btn('Backup auto', anchor, backup, true).className = 'small-btn ghost';
 later();
 })();
