@@ -92,8 +92,22 @@ const fetchImg = src => new Promise(done => {
   i.onerror = () => { clearTimeout(t); done(null); };
   i.src = src;
 });
-// se il sito della copertina blocca il download, si passa da un proxy di immagini gratuito
-const load = async src => src ? (await fetchImg(src)) || fetchImg('https://images.weserv.nl/?url=' + encodeURIComponent(src)) : null;
+const PROXY = 'https://booki-share.vincenzo-nuzzolese.workers.dev/img?u=';
+// per ogni libro prova più fonti: diretta, proprio Worker, proxy di immagini
+async function load(book) {
+  const i = cleanIsbn(book.isbn);
+  const sources = [book.cover, i && 'https://www.lafeltrinelli.it/images/' + i + '_0_0_536_0_75.jpg',
+    i && 'https://www.ibs.it/images/' + i + '_0_0_536_0_75.jpg',
+    i && 'https://covers.openlibrary.org/b/isbn/' + i + '-L.jpg?default=false',
+    i && 'https://books.google.com/books/content?vid=ISBN' + i + '&printsec=frontcover&img=1&zoom=1'].filter(u => /^https:/.test(u || ''));
+  for (const u of sources) {
+    for (const url of [u, PROXY + encodeURIComponent(u), 'https://images.weserv.nl/?url=' + encodeURIComponent(u)]) {
+      const img = await fetchImg(url);
+      if (img && img.width > 50) return img;
+    }
+  }
+  return null;
+}
 function wrap(x, text, px, py, width, line, max) {
   let row = '', n = 0;
   for (const word of text.split(' ')) {
@@ -109,7 +123,7 @@ async function recap(year = today().slice(0, 4)) {
   if (!list.length) { el('p', 'Nessun libro letto in questo anno.', view); return; }
   const status = el('p', 'Preparo l’immagine…', view);
   const n = list.length, cols = n <= 4 ? 2 : n <= 9 ? 3 : n <= 20 ? 4 : n <= 35 ? 5 : 6;
-  const M = 70, gap = 26, w = (1080 - M * 2 - gap * (cols - 1)) / cols, h = w * 1.5, rowH = h + 68;
+  const M = 70, gap = 26, w = (1080 - M * 2 - gap * (cols - 1)) / cols, h = w * 1.5, rowH = h + 28;
   const rows = Math.ceil(n / cols), top = 370;
   const c = document.createElement('canvas');
   c.width = 1080; c.height = Math.max(1350, top + rows * rowH + 130);
@@ -120,7 +134,11 @@ async function recap(year = today().slice(0, 4)) {
   x.font = 'bold 170px Georgia, serif'; x.fillText(year, 540, 260);
   x.fillStyle = '#d90429'; x.fillRect(490, 290, 100, 6);
   x.fillStyle = '#111'; x.font = '30px Georgia, serif'; x.fillText(n + (n === 1 ? ' libro letto' : ' libri letti'), 540, 340);
-  const images = await Promise.all(list.map(b => load(b.cover)));
+  const images = [];
+  for (let i = 0; i < n; i += 6) {
+    status.textContent = 'Carico le copertine… ' + i + ' di ' + n;
+    images.push(...await Promise.all(list.slice(i, i + 6).map(load)));
+  }
   const free = c.height - top - 100 - rows * rowH;
   list.forEach((b, i) => {
     const row = Math.floor(i / cols), inRow = Math.min(cols, n - row * cols);
@@ -138,11 +156,9 @@ async function recap(year = today().slice(0, 4)) {
       x.fillStyle = '#fff'; x.font = Math.round(w / 10) + 'px Georgia, serif';
       wrap(x, b.title, px + w / 2, py + h / 3, w - 24, w / 8, 5);
     }
-    x.fillStyle = '#555'; x.font = '22px Georgia, serif';
-    x.fillText((i + 1) + ' · ' + new Date(2000, Number(b.endDate.slice(5, 7)) - 1, 1).toLocaleDateString('it-IT', { month: 'long' }), px + w / 2, py + h + 36, w);
   });
   x.fillStyle = '#111'; x.font = 'italic bold 34px Georgia, serif'; x.fillText('Bookì', 540, c.height - 45);
-  status.remove();
+  status.textContent = images.every(Boolean) ? '' : 'Senza copertina: ' + images.filter(i => !i).length;
   el('img', '', view, 'width:100%').src = c.toDataURL('image/png');
   btn('Salva o condividi', view, () => c.toBlob(async blob => {
     const file = new File([blob], 'booki-' + year + '.png', { type: 'image/png' });
@@ -190,4 +206,85 @@ function loanCard() {
 const oldOpen = window.openDetails;
 window.openDetails = function (b) { oldOpen(b); loanCard(); };
 $('m-status').addEventListener('change', () => setTimeout(loanCard));
+
+// Backup automatico, cifrato sul telefono prima dell'invio
+const BK = 'booki_backup_v1';
+const SERVER = 'https://booki-share.vincenzo-nuzzolese.workers.dev/';
+let conf = {};
+try { conf = JSON.parse(localStorage.getItem(BK)) || {}; } catch (e) {}
+const hex = a => Array.from(new Uint8Array(a), x => x.toString(16).padStart(2, '0')).join('');
+const sha = t => crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
+const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+const b64 = a => { let t = ''; a.forEach(x => { t += String.fromCharCode(x); }); return btoa(t); };
+const unb64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+async function derive(code) {
+  return {
+    id: hex(await sha('id:' + code)).slice(0, 24),
+    secret: hex(await sha('auth:' + code)),
+    key: await crypto.subtle.importKey('raw', await sha('key:' + code), 'AES-GCM', false, ['encrypt', 'decrypt'])
+  };
+}
+async function upload() {
+  // mai sovrascrivere il backup con una libreria vuota
+  if (!conf.code || !books.length) return;
+  const d = await derive(conf.code);
+  const plain = JSON.stringify({ books, goals, share: localStorage.getItem('booki_share_v1') });
+  const zipped = await pipe(new TextEncoder().encode(plain), new CompressionStream('gzip'));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, d.key, zipped));
+  const r = await fetch(SERVER + d.id, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'X-Secret': d.secret },
+    body: JSON.stringify({ iv: b64(iv), data: b64(data) })
+  });
+  if (!r.ok) throw new Error(r.status);
+  conf.last = Date.now();
+  localStorage.setItem(BK, JSON.stringify(conf));
+}
+async function restore(code) {
+  const d = await derive(code);
+  const r = await fetch(SERVER + d.id, { cache: 'no-store' });
+  if (!r.ok) throw new Error(r.status);
+  const saved = await r.json();
+  const zipped = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(saved.iv) }, d.key, unb64(saved.data));
+  const plain = JSON.parse(new TextDecoder().decode(await pipe(zipped, new DecompressionStream('gzip'))));
+  if (!confirm('Sostituire la libreria di questo telefono con il backup (' + plain.books.length + ' libri)?')) return;
+  books.splice(0, books.length, ...plain.books);
+  goals = plain.goals || {};
+  if (plain.share) localStorage.setItem('booki_share_v1', plain.share);
+  if (!persist()) throw new Error('salvataggio');
+  saveGoals();
+  localStorage.setItem(BK, JSON.stringify({ code }));
+  location.reload();
+}
+let pending;
+const later = () => { clearTimeout(pending); pending = setTimeout(() => upload().catch(() => {}), 3000); };
+const beforePersist = window.persist;
+window.persist = function () { const ok = beforePersist(); if (ok) later(); return ok; };
+const beforeGoals = window.saveGoals;
+window.saveGoals = function () { beforeGoals(); later(); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) later(); });
+
+function backup() {
+  page('Backup automatico');
+  if (conf.code) {
+    el('p', 'Attivo. Conserva questo codice fuori dall’app e non darlo a nessuno.', view);
+    el('p', conf.code, view, 'word-break:break-all;font-family:monospace;font-size:16px');
+    el('p', conf.last ? 'Ultimo salvataggio: ' + new Date(conf.last).toLocaleString('it-IT') : 'Non ancora salvato.', view, 'color:var(--mut)');
+    btn('Copia il codice', view, () => navigator.clipboard.writeText(conf.code), false, 'width:100%;margin-bottom:10px');
+    btn('Salva ora', view, () => upload().then(backup, () => alert('Salvataggio non riuscito.')), true, 'width:100%;margin-bottom:10px');
+  } else {
+    btn('Attiva il backup', view, () => {
+      conf = { code: hex(crypto.getRandomValues(new Uint8Array(16))) };
+      localStorage.setItem(BK, JSON.stringify(conf));
+      upload().catch(() => alert('Salvataggio non riuscito.')).then(backup);
+    }, false, 'width:100%;margin-bottom:10px');
+  }
+  btn('Ripristina da un codice', view, () => {
+    const code = (prompt('Codice di recupero:') || '').trim().toLowerCase();
+    if (/^[a-f0-9]{32}$/.test(code)) restore(code).catch(() => alert('Ripristino non riuscito: controlla il codice e la connessione.'));
+  }, true, 'width:100%');
+}
+btn('Backup automatico', anchor, backup, true).className = 'small-btn ghost';
+later();
 })();
