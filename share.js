@@ -140,6 +140,7 @@ home.label = () => { open.textContent = s.friendName ? 'Le letture di ' + s.frie
 home.label();
 open.onclick = () => s.friend ? friend() : home();
 document.getElementById('goal-box').after(open);
+window.shareSettings = home;
 later();
 const refresh = () => { if (watching && !document.hidden) friend(true); };
 setInterval(refresh, 30000);
