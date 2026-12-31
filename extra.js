@@ -23,13 +23,23 @@ function page(title) {
 function loans() {
   page('Prestiti');
   const out = books.filter(b => b.loanTo);
-  if (!out.length) el('p', 'Nessun libro in prestito. Per prestarne uno, apri la sua scheda.', view, 'color:var(--mut)');
+  if (!out.length) el('p', 'Nessun libro in prestito.', view, 'color:var(--mut)');
   out.forEach(b => {
     const row = el('div', '', view, 'padding:12px 0;border-bottom:1px solid var(--line)');
     el('div', by(b), row, 'font-family:var(--serif);font-weight:700');
     el('div', 'A ' + b.loanTo + (b.loanDate ? ' · dal ' + fmt(b.loanDate, true) : ''), row, 'color:var(--mut);font-size:13px;margin:4px 0 8px');
     btn('Restituito', row, () => { delete b.loanTo; delete b.loanDate; persist(); loans(); }, true);
   });
+  el('h3', 'Nuovo prestito', view);
+  const sel = el('select', '', view, field);
+  books.filter(b => stOf(b) !== 'buy' && !b.loanTo).sort((a, b) => a.title.localeCompare(b.title, 'it')).forEach(b => { el('option', by(b), sel).value = b.id; });
+  const who = el('input', '', view, field);
+  who.placeholder = 'A chi lo presti?';
+  btn('Registra prestito', view, () => {
+    const b = books.find(x => x.id === sel.value);
+    if (!b || !who.value.trim()) return who.focus();
+    b.loanTo = who.value.trim(); b.loanDate = today(); persist(); loans();
+  }, false, 'width:100%');
 }
 
 const readIn = y => books.filter(b => stOf(b) === 'read' && (b.endDate || '').slice(0, 4) === y);
@@ -164,31 +174,6 @@ function banner() {
   note.textContent = (n === 1 ? '1 libro in prestito' : n + ' libri in prestito') + ' →';
 }
 banner();
-
-// Prestito nella scheda del libro
-const loanBox = el('div', '');
-const desc = $('m-desc');
-(desc.previousElementSibling || desc).before(loanBox);
-function loanCard() {
-  loanBox.replaceChildren();
-  const b = books.find(x => x.id === detailId);
-  if (!b || (stOf(b) === 'buy' && !b.loanTo)) return;
-  el('p', 'Prestito', loanBox, 'margin-top:20px').className = 'label';
-  if (b.loanTo) {
-    el('p', 'Prestato a ' + b.loanTo + (b.loanDate ? ' dal ' + fmt(b.loanDate, true) : ''), loanBox);
-    btn('Restituito', loanBox, () => { delete b.loanTo; delete b.loanDate; persist(); loanCard(); }, true, 'width:100%');
-  } else {
-    const who = el('input', '', loanBox, field);
-    who.placeholder = 'A chi lo presti?';
-    btn('Presta questo libro', loanBox, () => {
-      if (!who.value.trim()) return who.focus();
-      b.loanTo = who.value.trim(); b.loanDate = today(); persist(); loanCard();
-    }, true, 'width:100%');
-  }
-}
-const oldOpen = window.openDetails;
-window.openDetails = function (b) { oldOpen(b); loanCard(); };
-$('m-status').addEventListener('change', () => setTimeout(loanCard));
 
 // Backup automatico, cifrato sul telefono prima dell'invio
 const BK = 'booki_backup_v1';
